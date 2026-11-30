@@ -1208,25 +1208,25 @@ var VIA_EV = '', OWN_VIA = '', UNSHARE = '';
 var SRC = (function(){ try{
   var q = new URLSearchParams(location.search), raw = cleanVia(q.get('via')), v = raw || (q.get('a') ? 'aff' : '');
   VIA_EV = raw;
-  var m = /^ls(\d{3})(-s)?$/.exec(raw);
+  var m = /^(ls\d{3}|lsb\d{4})(-s)?$/.exec(raw);          // lsb0001 = bulk-list letters (11-30): same treatment, own groups lsbl / lsbs
   if(m){
     var seen = []; try{ seen = JSON.parse(localStorage.getItem('lsl.vias') || '[]'); if(!Array.isArray(seen)) seen = []; }catch(e){ seen = []; }
     var shared = []; try{ shared = JSON.parse(localStorage.getItem('lsl.shared') || '[]'); if(!Array.isArray(shared)) shared = []; }catch(e){ shared = []; }
     if(!m[2] && seen.indexOf(raw) < 0){ seen.push(raw); try{ localStorage.setItem('lsl.vias', JSON.stringify(seen.slice(-20))); }catch(e){}
       if(shared.indexOf(raw) >= 0) UNSHARE = raw; }   // this browser fired via-<raw>-s earlier, so it was the recipient, not a pass-on: ledger subtracts unshare-<raw>
-    var mine = m[2] && seen.indexOf('ls' + m[1]) >= 0;
+    var mine = m[2] && seen.indexOf(m[1]) >= 0;
     if(mine) VIA_EV = '';
-    OWN_VIA = 'ls' + m[1];
+    OWN_VIA = m[1];
     try{ localStorage.setItem('lsl.own', OWN_VIA); }catch(e){}
     if(m[2] && !mine && shared.indexOf(OWN_VIA) < 0){ shared.push(OWN_VIA); try{ localStorage.setItem('lsl.shared', JSON.stringify(shared.slice(-20))); }catch(e){} }
-    v = (m[2] && !mine) ? 'lss' : 'lsl';
+    v = (m[1].indexOf('lsb') === 0 ? 'lsb' : 'ls') + ((m[2] && !mine) ? 's' : 'l');
   }
   if(v){ sessionStorage.setItem('lsl.src', v); if(v.indexOf('selftest') !== 0){ var o1 = JSON.parse(localStorage.getItem('lsl.src1') || 'null'); if(!o1 || Date.now() - o1.at > 30 * 864e5) localStorage.setItem('lsl.src1', JSON.stringify({v: v, at: Date.now()})); } return v; }
   var ss = sessionStorage.getItem('lsl.src'); if(ss) return ss;
   var lt = JSON.parse(localStorage.getItem('lsl.src1') || 'null');                       // first touch, 30 days: the tab Whop sends buyers back to
   return lt && Date.now() - lt.at < 30 * 864e5 ? cleanVia(lt.v) : '';
 }catch(e){ return ''; } })();
-function passLink(){ var own = OWN_VIA; if(!own){ try{ own = localStorage.getItem('lsl.own') || ''; }catch(e){} } return SITE + '?via=' + (/^ls\d{3}$/.test(own) ? own + '-s' : 'share'); }
+function passLink(){ var own = OWN_VIA; if(!own){ try{ own = localStorage.getItem('lsl.own') || ''; }catch(e){} } return SITE + '?via=' + (/^(ls\d{3}|lsb\d{4})$/.test(own) ? own + '-s' : 'share'); }
 var FUNNEL_EV = {'tool-start':1, 'example':1, 'roster-read':1, 'schedule-made':1, 'schedule-used':1, 'print':1, 'copy-families':1, 'copy-ask':1, 'csv':1,
                  'move':1, 'move-outside':1, 'keep-fit':1, 'undo':1, 'reroll':1, 'pro-notfound':1, 'pro-badcode':1, 'pro-view':1, 'pro-limit':1, 'buy-click':1, 'pro-unlocked':1, 'pro-gift':1, 'return-visit':1, 'bought-return':1, 'pass-copy':1};
 var ONCE = {}, QUEUE = [], SENDING = false, GC_READY = 0;
