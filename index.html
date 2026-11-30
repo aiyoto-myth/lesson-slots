@@ -247,7 +247,7 @@ footer p{margin:6px 0}
         <label for="proKey"><b>Already bought, or got a gift code? Enter it here.</b></label>
         <div class="row" style="margin-top:8px"><input type="text" id="proKey" autocomplete="email" placeholder="email you paid with, or gift code" style="flex:1 1 220px"><button class="btn" id="proGo">Unlock</button></div>
         <p id="proMsg" aria-live="polite"></p>
-        <p class="mini" style="color:#d6d0c4">Pro is checked once on this browser. On another computer, enter the same email or code.</p>
+        <p class="mini" style="color:#d6d0c4">Pro is checked once on this browser. On another computer, enter the same email or code. Your students and week are saved on this device only: <a href="https://samsbench.com/my/" target="_blank" rel="noopener" style="color:inherit">make a backup file</a> now and then.</p>
       </div>
     </div>
   </section>
@@ -1190,7 +1190,7 @@ var PRICE = '$19';
    page, so they can't be cracked offline. build.py writes them to gift_hashes.json for the server (apps/_whop-api/sync_gifts.py).
    giftAsk(h) asks the server once; GIFT keeps the old call sites working. */
 var GIFT_OK = {};
-function giftAsk(h){ return fetch('https://app-bizz-api.whop.site/api/verify', {method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({app:APP_KEY, gift:h})}).then(function(r){ return r.json(); }).then(function(j){ GIFT_OK[h] = !!(j && j.ok && j.valid); return GIFT_OK[h]; }, function(){ return false; }); }
+function giftAsk(h){ return fetch('https://app-bizz-api.whop.site/api/verify', {method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({app:APP_KEY, gift:h})}).then(function(r){ if(!r.ok) throw new Error('http ' + r.status); return r.json(); }).then(function(j){ if(!j || !j.ok) throw new Error('bad reply'); GIFT_OK[h] = !!j.valid; return GIFT_OK[h]; }); }   // 11-30: a failed check rejects; only the server's own valid:false is "wrong code"
 var GIFT = { indexOf: function(h){ return GIFT_OK[h] ? 0 : -1; }, some: function(){ return true; }, length: 1 };
 var GIFT_LEGACY = [];   // build.py leaves this empty
 var KEY = 'lsl.v1', PROKEY = 'lsl.pro', FREE_MAX = 12;
@@ -1246,7 +1246,7 @@ function drain(){
   try{ window.goatcounter.count({path: n, title: n, event: true}); }catch(e){}
   setTimeout(function(){ SENDING = false; drain(); }, 700);
 }
-function trackOnce(name){ if(ONCE[name]) return; ONCE[name] = 1; track(name); }
+function trackOnce(name){ if(HUSH || ONCE[name]) return; ONCE[name] = 1; track(name); }
 
 /* ---------- state ---------- */
 function lsGet(k, d){ try{ var t = localStorage.getItem(k); return t ? JSON.parse(t) : d; }catch(e){ return d; } }
@@ -1265,11 +1265,19 @@ function sane(x){   // a stored state from an older version or a broken write mu
   if(x.prev && !x.prev.place) x.prev = null;
   return x;
 }
+var RAW = rawNow(), UNSAVED = false;   // what this tab last read or wrote; UNSAVED: the browser refused the last save
+function rawNow(){ try{ return localStorage.getItem(KEY); }catch(e){ return null; } }
+function adopt(){
+  var raw = rawNow(), st = null; if(raw === RAW || raw === null || UNSAVED) return;   // nothing new, or cleared elsewhere: keep what is here
+  RAW = raw; try{ st = JSON.parse(raw); }catch(e){}
+  st = sane(st); if(!st) return;
+  S = st; STALE = true; if(SEL != null && !byId(SEL)) SEL = null; syncLast();
+}
 var S = sane(lsGet(KEY, null)) || fresh();
 var hadData = S.students.length > 0;
 var PRO = lsGet(PROKEY, null);
 function isPro(){ return !!(PRO && (PRO.email || PRO.gift)); }
-function save(){ lsSet(KEY, S); }
+function save(){ UNSAVED = !lsSet(KEY, S); RAW = rawNow(); }
 var SEL = null;       // selected student id on the board
 
 function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
@@ -1443,6 +1451,7 @@ function loadExample(){
 }
 $('goExample').addEventListener('click', function(){
   if(S.students.length && !S.example && !confirm('Replace your students with the sample studio? (Your list will be gone.)')) return;
+  var f = fresh(); if(!S.students.length && ['hours', 'lastResort', 'defLen', 'align', 'buffer', 'fill'].some(function(k){ return JSON.stringify(S[k]) !== JSON.stringify(f[k]); }) && !confirm('Load the sample studio? The teaching hours and settings you picked in step 1 will be replaced.')) return;
   loadExample();
 });
 $('goPaste').addEventListener('click', function(){ $('rosterSec').scrollIntoView({behavior: 'smooth'}); setTimeout(function(){ $('paste').focus(); }, 400); });
@@ -1776,7 +1785,7 @@ function unlock(){
     sha256hex(v.toUpperCase().replace(/[^A-Z0-9]/g, '')).then(function(hx){ return giftAsk(hx).then(function(){ return hx; }); }).then(function(hx){
       if(GIFT.indexOf(hx) >= 0){ PRO = {gift: hx.slice(0, 12)}; lsSet(PROKEY, PRO); track('pro-gift'); track('gift-' + hx.slice(0, 8)); msg.textContent = ''; unlocked(); say('Pro unlocked. Enjoy!'); }
       else { track('pro-badcode'); msg.innerHTML = '<span class="err">That code didn\'t match. Check the letter, or use the email you paid with.</span>'; }
-    });
+    }, function(){ msg.innerHTML = '<span class="err">Couldn\'t check that code right now. It may be fine: wait a few minutes and try again.</span>'; });
     return;
   }
   unlocking = true; msg.textContent = 'Checking…';
@@ -1787,10 +1796,38 @@ function unlock(){
       if(j && j.ok && j.valid){ PRO = {email: v.toLowerCase()}; lsSet(PROKEY, PRO); track('pro-unlocked'); msg.textContent = ''; unlocked(); say('Pro unlocked. Thank you!'); }
       else if(j && j.ok){ track('pro-notfound'); msg.innerHTML = '<span class="err">No purchase found for that email. Use the email you typed at checkout. Just paid? Wait a minute and try again.</span>'; }
       else throw new Error('bad reply');
-    }).catch(function(){ unlocking = false; msg.innerHTML = '<span class="err">Couldn\'t reach the checker. Check your connection and try again.</span>'; });
+    }).catch(function(){ unlocking = false; msg.innerHTML = '<span class="err">Couldn\'t reach the checker right now. Check your connection, or wait a few minutes and try again.</span>'; });
 }
 $('proGo').addEventListener('click', unlock);
 $('proKey').addEventListener('keydown', function(e){ if(e.key === 'Enter') unlock(); });
+
+/* 11-30: another tab of this tool may have saved after this one last read. Its data is taken before anything the visitor does here is
+   handled, so an old copy never overwrites it. The screen is redrawn at once, or when the box being typed in is left. */
+var STALE = false, PRESSED = false, HUSH = false;   // HUSH: redrawing the other tab's work is not something done here, so it counts nothing
+function typing(){ var a = document.activeElement; return !!a && (/^(TEXTAREA|SELECT)$/.test(a.tagName) || (a.tagName === 'INPUT' && !/^(checkbox|radio|button|submit|file)$/.test(a.type))) && !a.closest(BY_ROW); }
+function settle(force){ if(!(STALE || PRO_NEW) || (!force && (PRESSED || typing()))) return; STALE = PRO_NEW = false; HUSH = true; try{ renderPro(); renderHours(); renderRoster(); renderResult(); }finally{ HUSH = false; } }
+var BY_ROW = '#days .blk';   // these carry a row number: if the rows changed in the other tab, redraw first instead of hitting the wrong row
+function guard(e){
+  adopt();
+  if(!STALE || !e.target.closest || !e.target.closest(BY_ROW)) return;
+  e.stopImmediatePropagation(); e.preventDefault(); PRESSED = false; settle(true); say('Updated from your other tab. Please do that again.');
+}
+/* Pro bought, unlocked or cleared in another tab: the buy box follows at once, so nobody pays twice; the rest when no box is being typed in. */
+var PRO_NEW = false;
+function adoptPro(){
+  var was = JSON.stringify(PRO) || '', p = lsGet(PROKEY, null);
+  if(!p || typeof p !== 'object' || (p.email && typeof p.email !== 'string') || (p.gift && typeof p.gift !== 'string')) p = null;
+  if(JSON.stringify(p) === was || !(p || isPro())) return;
+  PRO = p || {}; PRO_NEW = true; seenPro = true;   // moving the page around here is not someone looking at the offer
+  HUSH = true; try{ renderPro(); }finally{ HUSH = false; }
+}
+window.addEventListener('storage', function(e){ if(e.key === KEY){ adopt(); settle(); } else if(e.key === PROKEY || e.key === null){ adoptPro(); settle(); } });
+window.addEventListener('pageshow', function(e){ if(e.persisted){ adopt(); if(lsGet(PROKEY, null)) adoptPro(); settle(); } });   // nothing stored may only mean the browser refused to save it
+['input', 'change', 'click'].forEach(function(n){ window.addEventListener(n, guard, true); });
+window.addEventListener('keydown', adopt, true);
+window.addEventListener('pointerdown', function(){ PRESSED = true; }, true);
+[['click', 0], ['pointerup', 400], ['pointercancel', 400]].forEach(function(x){ window.addEventListener(x[0], function(){ setTimeout(function(){ PRESSED = false; settle(); }, x[1]); }, true); });   // never redraw between press and click
+document.addEventListener('focusout', function(){ setTimeout(settle, 0); });
 
 /* ---------- start ---------- */
 renderHours(); renderRoster(); renderPro();
